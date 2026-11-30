@@ -21,22 +21,29 @@
         },
         {
             "type": "vcs",
-            "url": "https://github.com/City-of-Helsinki/wordpress-helfi-hds-wp.git"
+            "url": "https://github.com/City-of-Helsinki/wordpress-helfi-hds-wp"
         },
         {
             "type": "vcs",
-            "url": "https://github.com/City-of-Helsinki/wordpress-helfi-helsinkiteema.git"
+            "url": "https://github.com/City-of-Helsinki/wordpress-helfi-helsinkiteema"
         },
         {
             "type": "vcs",
-            "url": "https://github.com/City-of-Helsinki/php-resilient-logger.git"
+            "url": "https://github.com/City-of-Helsinki/wp-resilient-logger"
+        },
+        {
+            "type": "vcs",
+            "url": "https://github.com/City-of-Helsinki/php-resilient-logger"
         }
     ],
     "require": {
       "composer/installers": "^2.2",
 
       "city-of-helsinki/wp-mu-autoloader": "^2.0",
-      "city-of-helsinki/wordpress-helfi-site-core": "*",
+      "city-of-helsinki/wordpress-helfi-site-core": "^5.3",
+      "city-of-helsinki/wp-resilient-logger": "^1.0",
+      "wpackagist-plugin/wp-security-audit-log": "^5.7",
+      "wpackagist-plugin/two-factor": "^0.17",
 
       "inpsyde/wp-translation-downloader": "^2.0"
     },

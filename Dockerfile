@@ -39,7 +39,7 @@ RUN echo "clear_env = no" >> /etc/php-fpm.d/www.conf && \
     echo "php_admin_flag[session.upload_progress.enabled] = off" >> /etc/php-fpm.d/www.conf
 
 # WordPress and WP CLI
-ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli-nightly.phar"
 ARG WORDPRESS_VERSION=""
 
 ENV WORDPRESS_VERSION=${WORDPRESS_VERSION}

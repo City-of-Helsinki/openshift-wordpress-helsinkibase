@@ -46,7 +46,7 @@ ENV WORDPRESS_VERSION=${WORDPRESS_VERSION}
 
 RUN wget $WP_CLI_URL -O /usr/bin/wp && \
     chmod +x /usr/bin/wp && \
-    wp package install git@github.com:wp-cli/extension-command.git --allow-root
+    wp package install git@github.com:wp-cli/extension-command.git^2.3 --allow-root
 
 # Setup source
 ADD . /tmp/src/

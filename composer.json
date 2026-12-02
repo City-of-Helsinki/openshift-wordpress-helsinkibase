@@ -73,7 +73,12 @@
           "fi",
           "sv_SE"
         ],
-        "directory": "wp-content/languages"
+        "directory": "wp-content/languages",
+        "api": {
+            "names": {
+              "rocketgenius/gravityforms": "https://packages.translationspress.com/rocketgenius/gravityforms/packages.json"
+            }
+        }
       }
     }
 }

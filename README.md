@@ -31,6 +31,7 @@ All logs go to the container output; no log files are written to the image or to
 | OPCACHE_MEMORY_CONSUMPTION       | 128             | OPcache memory (MB)                                 |
 | OPCACHE_MAX_FILES                | 4000            | OPcache maximum number of files                     |
 | OPCACHE_REVALIDATE_FREQ          | 2               | OPcache revalidation interval (s)                   |
+| APACHE_SERVER_NAME               | https://localhost | Scheme for Apache's own redirects; `http://localhost` for local testing without TLS |
 | APACHE_MAX_REQUEST_WORKERS       | 10              | Maximum Apache worker processes                     |
 | APACHE_START_SERVERS             | 3               | Worker processes at start                           |
 | APACHE_MIN_SPARE_SERVERS         | 2               | Minimum idle worker processes                       |

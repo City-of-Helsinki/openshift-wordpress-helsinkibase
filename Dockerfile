@@ -151,7 +151,8 @@ RUN set -eux; \
 # emptyDir volume. Logs go to the container output only.
 #
 # Apache worker defaults are sized for a 1Gi memory limit.
-ENV APACHE_RUN_DIR=/tmp/apache2/run \
+ENV APACHE_SERVER_NAME=https://localhost \
+    APACHE_RUN_DIR=/tmp/apache2/run \
     APACHE_LOCK_DIR=/tmp/apache2/lock \
     APACHE_PID_FILE=/tmp/apache2/run/apache2.pid \
     APACHE_START_SERVERS=3 \

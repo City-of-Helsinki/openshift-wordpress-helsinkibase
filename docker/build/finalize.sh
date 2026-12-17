@@ -14,8 +14,16 @@ rm -rf /var/www/html
 # Only /tmp and wp-content/uploads stay writable for the runtime user
 # (any UID in group 0): remove write access for others and for group 0
 # everywhere else, e.g. the base image's Apache directories.
+# Mount points of the build (e.g. the /mnt/secrets build volume, /etc/hosts)
+# are not part of the image and are skipped.
 restrict_write_access() {
-    find / -xdev \( -path /tmp -o -path /opt/app-root/src/wp-content/uploads \) -prune \
+    local mount_points=() path
+
+    while read -r _ _ _ _ path _; do
+        [ "${path}" = "/" ] || mount_points+=(-o -path "${path}")
+    done < /proc/self/mountinfo
+
+    find / -xdev \( -path /tmp -o -path /opt/app-root/src/wp-content/uploads "${mount_points[@]}" \) -prune \
         -o ! -type l \( -perm -0002 -o \( -perm -0020 -group 0 \) \) \
         -exec chmod go-w {} +
 }

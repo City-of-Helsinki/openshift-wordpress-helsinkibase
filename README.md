@@ -38,6 +38,47 @@ All logs go to the container output; no log files are written to the image or to
 | APACHE_MAX_SPARE_SERVERS         | 5               | Maximum idle worker processes                       |
 | APACHE_MAX_CONNECTIONS_PER_CHILD | 1000            | Requests before a worker process is replaced        |
 
+### Build log
+
+The build scripts (`docker/build/`) hide the output of successful steps. Each step prints one line; warnings are shown where they matter (e.g. abandoned Composer packages).
+
+```
+OK    php: compile extensions (148s)
+INFO  GitHub API: 4870/5000 requests remaining, resets 14:05 UTC
+WARN  WordPress language pack sv_SE is not available for 7.2
+BUILD_INFO {"php":"8.5.13","wordpress":"7.2","extensions":["bcmath","calendar","..."]}
+```
+
+`BUILD_INFO` is the last line of a successful build.
+
+A failed build ends with one error section:
+
+```
+===== BUILD ERROR BEGIN =====
+step: composer: install packages
+exit_code: 2
+category: package-version
+summary: Root composer.json requires vendor/package 9.9, found vendor/package[1.0.0, ..., 1.4.2] but it does not match the constraint.
+command: composer update --no-interaction --no-progress --optimize-autoloader --prefer-dist
+----- output (last 150 lines) -----
+...
+===== BUILD ERROR END =====
+```
+
+- `summary` may appear on several lines, e.g. one per unresolvable Composer requirement.
+- `BUILD_LOG_TAIL` (build arg or environment) sets the number of output lines (default 150).
+- `BUILD_JOBS` (build arg, default 2) sets the number of parallel compiler jobs for the PHP extensions. Keep it at or below the build's CPU limit; each job may use several hundred MB of memory. For local builds, e.g. `--build-arg BUILD_JOBS=8`.
+
+| category | Cause |
+|----------|-------|
+| `github-rate-limit` | GitHub API rate limit exhausted (checked before Composer runs) |
+| `github-auth` | GitHub token missing, invalid or expired |
+| `repository-not-found` | Composer repository not found or not accessible |
+| `package-version` | Package or version not found, or an invalid version constraint |
+| `unknown` | Any other failure |
+
+Failures outside the build scripts (e.g. pulling the base image, out of memory, timeout) produce no error section; the OpenShift Build object's `status.reason` and `status.message` describe them.
+
 ## Configuration
 
 ### Composer

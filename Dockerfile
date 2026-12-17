@@ -8,6 +8,10 @@
 #   php-base  PHP extensions and WP-CLI, shared by the other stages
 #   app       WordPress core, Composer packages (build only, not shipped)
 #   runtime   Apache, msmtp and the read-only application code
+#
+# The build scripts in docker/build/ hide the output of successful steps
+# and end a failed build with an error section; see docker/build/lib.sh
+# and the README for the log format. They are removed from the final image.
 
 ARG PHP_VERSION=8.5
 ARG DEBIAN_RELEASE=trixie
@@ -17,63 +21,20 @@ ARG DEBIAN_RELEASE=trixie
 # ---------------------------------------------------------------------------
 FROM php:${PHP_VERSION}-apache-${DEBIAN_RELEASE} AS php-base
 
-# PHP extensions. Build dependencies are removed afterwards; only the
-# shared libraries the compiled extensions link against are kept.
-RUN set -eux; \
-    savedAptMark="$(apt-mark showmanual)"; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-        libavif-dev \
-        libfreetype-dev \
-        libicu-dev \
-        libjpeg62-turbo-dev \
-        libmagickwand-dev \
-        libpng-dev \
-        libwebp-dev \
-        libzip-dev \
-    ; \
-    docker-php-ext-configure gd --with-avif --with-freetype --with-jpeg --with-webp; \
-    docker-php-ext-install -j "$(nproc)" \
-        bcmath \
-        calendar \
-        exif \
-        gd \
-        intl \
-        mysqli \
-        pdo_mysql \
-        sockets \
-        zip \
-    ; \
-    # OPcache is built into PHP 8.5 and later; older versions need the extension.
-    if ! php -m | grep -qi '^zend opcache$'; then docker-php-ext-install opcache; fi; \
-    pecl install imagick-3.8.1; \
-    docker-php-ext-enable imagick; \
-    rm -rf /tmp/pear; \
-    \
-    apt-mark auto '.*' > /dev/null; \
-    apt-mark manual $savedAptMark; \
-    extDir="$(php -r 'echo ini_get("extension_dir");')"; \
-    ldd "$extDir"/*.so \
-        | awk '/=>/ { so = $(NF-1); if (index(so, "/usr/local/") == 1) { next }; gsub("^/(usr/)?", "", so); printf "*%s\n", so }' \
-        | sort -u \
-        | xargs -r dpkg-query --search \
-        | cut -d: -f1 \
-        | sort -u \
-        | xargs -rt apt-mark manual; \
-    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
-    rm -rf /var/lib/apt/lists/*; \
-    \
-    # Fail the build if any extension fails to load.
-    err="$(php -r 'exit(0);' 2>&1)"; \
-    [ -z "$err" ]
+# Parallel compiler jobs: match the build's CPU limit (OpenShift BuildConfig
+# resources). Each job of the intl extension needs several hundred MB of memory.
+ARG BUILD_JOBS=2
+
+COPY docker/build/lib.sh docker/build/install-php-extensions.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/install-php-extensions.sh
 
 # WP-CLI
 ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli-nightly.phar"
 
-RUN set -eux; \
-    curl -fsSL "$WP_CLI_URL" -o /usr/local/bin/wp; \
+RUN bash -c '. /usr/local/lib/helsinki-build/lib.sh; \
+    step "wp-cli: download" curl -fsSL "$WP_CLI_URL" -o /usr/local/bin/wp; \
     chmod 755 /usr/local/bin/wp; \
-    wp --info --allow-root
+    step "wp-cli: check" wp --info --allow-root'
 
 # ---------------------------------------------------------------------------
 # app: WordPress core and Composer packages
@@ -90,10 +51,10 @@ ENV COMPOSER_ALLOW_SUPERUSER=1 \
     COMPOSER_NO_DEV=1 \
     COMPOSER_HOME=/tmp/composer
 
-RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends git unzip; \
-    rm -rf /var/lib/apt/lists/*
+RUN bash -c '. /usr/local/lib/helsinki-build/lib.sh; \
+    step "apt: update package lists" apt-get update; \
+    step "apt: install git and unzip" apt-get install -y --no-install-recommends git unzip; \
+    rm -rf /var/lib/apt/lists/*'
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
@@ -101,49 +62,17 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 COPY .htaccess wp-config.php wp-cli.yml composer.json /tmp/src/
 COPY config/ /tmp/src/config/
 COPY wp-content/ /tmp/src/wp-content/
-COPY docker/bin/build-app.sh /usr/local/bin/build-app.sh
+COPY docker/build/build-app.sh /usr/local/lib/helsinki-build/
 
-RUN bash /usr/local/bin/build-app.sh
+RUN bash /usr/local/lib/helsinki-build/build-app.sh
 
 # ---------------------------------------------------------------------------
 # runtime
 # ---------------------------------------------------------------------------
 FROM php-base AS runtime
 
-# Runtime packages. The build tools of the base image (compilers, PHP
-# sources and headers, PECL) are removed: extensions cannot be compiled
-# in the final image. Shared libraries used by the PHP extensions stay,
-# as php-base marks them as manually installed.
-RUN set -eux; \
-    apt-get update; \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        jq \
-        msmtp \
-    ; \
-    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
-        $PHPIZE_DEPS \
-        curl \
-        xz-utils \
-    ; \
-    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb; \
-    rm -rf \
-        /usr/src/php.tar.xz* \
-        /usr/local/include/php \
-        /usr/local/lib/php/build \
-        /usr/local/bin/docker-php-ext-configure \
-        /usr/local/bin/docker-php-ext-enable \
-        /usr/local/bin/docker-php-ext-install \
-        /usr/local/bin/docker-php-source \
-        /usr/local/bin/pear \
-        /usr/local/bin/peardev \
-        /usr/local/bin/pecl \
-        /usr/local/bin/php-config \
-        /usr/local/bin/phpize \
-    ; \
-    # Fail the build if any extension no longer loads.
-    err="$(php -r 'exit(0);' 2>&1)"; \
-    [ -z "$err" ]; \
-    php -r 'exit(extension_loaded("imagick") ? 0 : 1);'
+COPY docker/build/install-runtime-packages.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/install-runtime-packages.sh
 
 # Runtime configuration. Runtime files (Apache PID and lock files, PHP
 # temporary uploads, WP-CLI cache, generated redirects) are kept in /tmp,
@@ -173,36 +102,15 @@ COPY docker/php/ /usr/local/etc/php/conf.d/
 COPY docker/apache/wordpress.conf /etc/apache2/conf-available/zz-wordpress.conf
 COPY docker/apache/security.conf docker/apache/remoteip.conf docker/apache/redirects.conf /etc/apache2/helsinki/
 COPY docker/bin/docker-entrypoint.sh utils/generate_redirects.sh /usr/local/bin/
-
-RUN set -eux; \
-    cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini; \
-    echo 'Listen 8080' > /etc/apache2/ports.conf; \
-    a2enmod deflate expires headers proxy proxy_http remoteip rewrite ssl; \
-    a2dismod -f autoindex status; \
-    a2dissite 000-default; \
-    a2disconf other-vhosts-access-log; \
-    a2enconf zz-wordpress; \
-    chmod 755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/generate_redirects.sh
+COPY docker/build/configure-runtime.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/configure-runtime.sh
 
 # Application code is owned by root and read-only for the runtime user.
 # wp-content/uploads is the only writable directory (PVC mount point).
 COPY --from=app --chown=0:0 /opt/app-root/src /opt/app-root/src
 
-RUN set -eux; \
-    install -d -o 1001 -g 0 -m 2775 /opt/app-root/src/wp-content/uploads; \
-    # Only /tmp and wp-content/uploads stay writable for the runtime user
-    # (any UID in group 0): remove write access for others and for group 0
-    # everywhere else, e.g. the base image's Apache and /var/www directories.
-    rm -rf /var/www/html; \
-    find / -xdev \( -path /tmp -o -path /opt/app-root/src/wp-content/uploads \) -prune \
-        -o ! -type l \( -perm -0002 -o \( -perm -0020 -group 0 \) \) -print \
-        -exec chmod go-w {} +; \
-    mkdir -p "$APACHE_RUN_DIR" "$APACHE_LOCK_DIR"; \
-    apache2ctl -t; \
-    rm -rf /tmp/apache2; \
-    php -v; \
-    php -m; \
-    php -r 'echo "sendmail_path: ", ini_get("sendmail_path"), PHP_EOL;'
+COPY docker/build/finalize.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/finalize.sh
 
 WORKDIR /opt/app-root/src
 USER 1001

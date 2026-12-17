@@ -1,0 +1,40 @@
+#!/bin/bash
+#
+# Finalizes the image ("runtime" build stage): permissions, configuration
+# test and build information. Removes the build scripts.
+
+# shellcheck source=lib.sh
+. "$(dirname "$0")/lib.sh"
+
+build_dir="$(cd "$(dirname "$0")" && pwd)"
+
+install -d -o 1001 -g 0 -m 2775 /opt/app-root/src/wp-content/uploads
+rm -rf /var/www/html
+
+# Only /tmp and wp-content/uploads stay writable for the runtime user
+# (any UID in group 0): remove write access for others and for group 0
+# everywhere else, e.g. the base image's Apache directories.
+restrict_write_access() {
+    find / -xdev \( -path /tmp -o -path /opt/app-root/src/wp-content/uploads \) -prune \
+        -o ! -type l \( -perm -0002 -o \( -perm -0020 -group 0 \) \) \
+        -exec chmod go-w {} +
+}
+
+step "image: restrict write access" restrict_write_access
+
+mkdir -p "${APACHE_RUN_DIR}" "${APACHE_LOCK_DIR}"
+step "apache: configuration test" apache2ctl -t
+rm -rf /tmp/apache2
+
+rm -rf "${build_dir}"
+
+php -r '
+    include "/opt/app-root/src/wp-includes/version.php";
+    $extensions = get_loaded_extensions();
+    sort($extensions, SORT_STRING | SORT_FLAG_CASE);
+    echo "BUILD_INFO ", json_encode([
+        "php" => PHP_VERSION,
+        "wordpress" => $wp_version,
+        "extensions" => $extensions,
+    ], JSON_UNESCAPED_SLASHES), PHP_EOL;
+'

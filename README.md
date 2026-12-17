@@ -2,20 +2,53 @@
 
 A basic template for creating a WordPress site in a container. Can be used in a Kubernetes environment, e.g. OpenShift, or with Docker.
 
-Uses [Source-To-Image (S2I)](https://github.com/openshift/source-to-image/) to build the container and [Composer](https://getcomposer.org/) to install WordPress and its components.
+Built on the official [PHP image](https://hub.docker.com/_/php) (Apache with mod_php, Debian). WordPress core is installed with [WP-CLI](https://wp-cli.org/) and themes and plugins with [Composer](https://getcomposer.org/) during the build.
 
 Uses [msmtp](https://marlam.de/msmtp/msmtp.html) as the SMTP client.
+
+## Runtime
+
+- Apache listens on port 8080 and runs as a non-root user (any UID in group 0).
+- The application in `/opt/app-root/src` is read-only. `wp-content/uploads` is the only writable directory and is expected to be a persistent volume.
+- Runtime files (Apache PID and lock files, PHP temporary uploads, WP-CLI cache, generated redirects) are written to `/tmp`. With `readOnlyRootFilesystem`, mount an `emptyDir` volume at `/tmp`.
+- PHP is updated by rebuilding the image. The build must pull the latest base image (`forcePull: true` in the OpenShift BuildConfig).
+- The Apache worker defaults are sized for a 1Gi memory limit. Adjust `APACHE_MAX_REQUEST_WORKERS` when the limit changes.
+
+### Logging
+
+All logs go to the container output; no log files are written to the image or to the persistent volume.
+
+- Apache access log to stdout, Apache and PHP errors to stderr.
+- WordPress debug log (`WORDPRESS_DEBUG_LOG=true`) to stderr.
+- msmtp delivery log to stdout.
+
+| ENV                              | Default         | Description                                         |
+|----------------------------------|-----------------|-----------------------------------------------------|
+| SMTP_HOST                        | relay.hel.fi    | SMTP server                                         |
+| SMTP_PORT                        | 25              | SMTP port                                           |
+| SMTP_FROM                        | noreply@hel.fi  | Envelope sender                                     |
+| SMTP_TLS                         | off             | `on` enables STARTTLS                               |
+| OPCACHE_MEMORY_CONSUMPTION       | 128             | OPcache memory (MB)                                 |
+| OPCACHE_MAX_FILES                | 4000            | OPcache maximum number of files                     |
+| OPCACHE_REVALIDATE_FREQ          | 2               | OPcache revalidation interval (s)                   |
+| APACHE_MAX_REQUEST_WORKERS       | 10              | Maximum Apache worker processes                     |
+| APACHE_START_SERVERS             | 3               | Worker processes at start                           |
+| APACHE_MIN_SPARE_SERVERS         | 2               | Minimum idle worker processes                       |
+| APACHE_MAX_SPARE_SERVERS         | 5               | Maximum idle worker processes                       |
+| APACHE_MAX_CONNECTIONS_PER_CHILD | 1000            | Requests before a worker process is replaced        |
 
 ## Configuration
 
 ### Composer
 
-Basic Composer configuration is defined in `composer.json`. Provide additional WordPress components, i.e. themes and plugins, to S2I with `COMPOSER_REPOSITORIES` and `COMPOSER_PACKAGES` environment variables.
+Basic Composer configuration is defined in `composer.json`. Provide additional WordPress components, i.e. themes and plugins, to the build with `COMPOSER_REPOSITORIES` and `COMPOSER_PACKAGES` build args.
 
 - Repository format: repo_name type url (separated with "|" pipe character)
 - Package format: vendor-name/package-name:version (separated by space, version optional)
 
 When installing packages from [github.com](https://github.com/), provide personal access token with `COMPOSER_AUTH` - see [1](https://getcomposer.org/doc/03-cli.md#composer-auth) and [2](https://getcomposer.org/doc/articles/authentication-for-private-packages.md#github-oauth). The token is required for higher rate limits and accessing private repositories.
+
+In OpenShift, provide the token as a build volume instead of a build arg, so it is not stored in the image: mount a secret containing `auth.json` at `/mnt/secrets` and set `MOUNT_SECRET=true`.
 
 See Docker section for examples.
 
@@ -68,4 +101,4 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
     --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' \
     --build-arg COMPOSER_REPOSITORIES="wordpress-helfi-helsinkiteema vcs https://github.com/City-of-Helsinki/wordpress-helfi-helsinkiteema | wordpress-helfi-site-core vcs https://github.com/City-of-Helsinki/wordpress-helfi-site-core" \
     --build-arg COMPOSER_PACKAGES="city-of-helsinki/wordpress-helfi-helsinkiteema city-of-helsinki/wordpress-helfi-site-core" \
-    -t wp-helsinki-base.
+    -t wp-helsinki-base .

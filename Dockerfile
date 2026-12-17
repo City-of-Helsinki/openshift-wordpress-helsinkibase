@@ -19,7 +19,9 @@ ARG DEBIAN_RELEASE=trixie
 # ---------------------------------------------------------------------------
 # php-base
 # ---------------------------------------------------------------------------
-FROM php:${PHP_VERSION}-apache-${DEBIAN_RELEASE} AS php-base
+# Images are referenced with fully qualified names, so the build never
+# resolves a short name against other registries.
+FROM docker.io/library/php:${PHP_VERSION}-apache-${DEBIAN_RELEASE} AS php-base
 
 # Parallel compiler jobs: match the build's CPU limit (OpenShift BuildConfig
 # resources). Each job of the intl extension needs several hundred MB of memory.
@@ -56,7 +58,7 @@ RUN bash -c '. /usr/local/lib/helsinki-build/lib.sh; \
     step "apt: install git and unzip" apt-get install -y --no-install-recommends git unzip; \
     rm -rf /var/lib/apt/lists/*'
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
 # Application files. config/custom.php is included when the repository has it.
 COPY .htaccess wp-config.php wp-cli.yml composer.json /tmp/src/

@@ -6,6 +6,32 @@ Built on the official [PHP image](https://hub.docker.com/_/php) (Apache with mod
 
 Uses [msmtp](https://marlam.de/msmtp/msmtp.html) as the SMTP client.
 
+## Images
+
+The build is split into two images, so PHP extensions are compiled once for all sites:
+
+| Image | Dockerfile | Contents | Rebuild when |
+|-------|------------|----------|--------------|
+| Runtime base | `Dockerfile.base` | PHP and extensions, WP-CLI, Apache, msmtp, PHP and Apache configuration, entrypoint | PHP or Debian is updated, or the shared configuration changes |
+| Site | `Dockerfile` | WordPress core, Composer packages, the repository's WordPress files (`wp-config.php`, `config/`, `.htaccess`, `wp-content/`) | the site changes, and after every runtime base update |
+
+### OpenShift
+
+- **Runtime base:** one BuildConfig per environment, e.g. in a shared project. `dockerfilePath: Dockerfile.base`, `forcePull: true`, output to the container registry, e.g. `<registry>/<organization>/wp-runtime:8.5`. Set `BUILD_JOBS` to the build's CPU limit.
+- **Sites:** one BuildConfig per site, as before. `dockerfilePath: Dockerfile`, `forcePull: true`, build arg `BASE_IMAGE` with the fully qualified runtime base image, and a `pullSecret` that can read it.
+- After a runtime base update, rebuild the sites to take it into use.
+
+### Local build
+
+```
+docker build --pull -f Dockerfile.base -t wp-runtime:local --build-arg BUILD_JOBS=8 .
+docker build -t wp-site:local \
+  --build-arg BASE_IMAGE=wp-runtime:local \
+  --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' .
+```
+
+The site build has no `--pull` locally, because the runtime base image exists only on the local machine.
+
 ## Runtime
 
 - Apache listens on port 8080 and runs as a non-root user (any UID in group 0).
@@ -46,10 +72,10 @@ The build scripts (`docker/build/`) hide the output of successful steps. Each st
 OK    php: compile extensions (148s)
 INFO  GitHub API: 4870/5000 requests remaining, resets 14:05 UTC
 WARN  WordPress language pack sv_SE is not available for 7.2
-BUILD_INFO {"php":"8.5.13","wordpress":"7.2","extensions":["bcmath","calendar","..."]}
+BUILD_INFO {"image":"site","php":"8.5.13","wordpress":"7.2","extensions":["bcmath","calendar","..."]}
 ```
 
-`BUILD_INFO` is the last line of a successful build.
+`BUILD_INFO` is the last line of a successful build. The runtime base image prints `"image":"runtime"` without the WordPress version.
 
 A failed build ends with one error section:
 
@@ -135,12 +161,15 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
 
 ## Docker
 
+Build the runtime base image first (see [Local build](#local-build)).
+
 ### Build example
-    docker build --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' -t wp-helsinki-base .
+    docker build --build-arg BASE_IMAGE=wp-runtime:local --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' -t wp-site:local .
 
 ### Build example, repositories and packages provided as build args
     docker build \
+    --build-arg BASE_IMAGE=wp-runtime:local \
     --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' \
     --build-arg COMPOSER_REPOSITORIES="wordpress-helfi-helsinkiteema vcs https://github.com/City-of-Helsinki/wordpress-helfi-helsinkiteema | wordpress-helfi-site-core vcs https://github.com/City-of-Helsinki/wordpress-helfi-site-core" \
     --build-arg COMPOSER_PACKAGES="city-of-helsinki/wordpress-helfi-helsinkiteema city-of-helsinki/wordpress-helfi-site-core" \
-    -t wp-helsinki-base .
+    -t wp-site:local .

@@ -109,15 +109,19 @@ while IFS=$'\t' read -r from to type; do
             echo "RewriteCond %{HTTP_HOST} ^$(regex_escape "${host%:*}")(:[0-9]+)?\$ [NC]"
         fi
 
+        # NE keeps percent-encoding and fragments in a literal target as they
+        # are (%20 would otherwise become %2520 and # would become %23).
+        # The domain root rule has no NE: its target contains only a host, and
+        # Apache must escape the decoded request path in $1.
         if [ "${path:-/}" = "/" ] && [ -z "${target_path}" ]; then
             # Whole domain to a domain root: keep the path and query string
             echo "RewriteRule ^/(.*)\$ $(substitution_escape "${to%/}")/\$1 [R=${type},L]"
         elif [ "${path:-/}" = "/" ]; then
             # Whole domain to a page: every path to the target
-            echo "RewriteRule ^/ $(substitution_escape "${to}") [R=${type},L,QSD]"
+            echo "RewriteRule ^/ $(substitution_escape "${to}") [R=${type},L,QSD,NE]"
         else
             # Single path
-            echo "RewriteRule ^$(regex_escape "${path%/}")/?\$ $(substitution_escape "${to}") [R=${type},L,QSD]"
+            echo "RewriteRule ^$(regex_escape "${path%/}")/?\$ $(substitution_escape "${to}") [R=${type},L,QSD,NE]"
         fi
     } >> "${output}"
 

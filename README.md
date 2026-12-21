@@ -6,8 +6,6 @@ Uses [Source-To-Image (S2I)](https://github.com/openshift/source-to-image/) to b
 
 Uses [msmtp](https://marlam.de/msmtp/msmtp.html) as the SMTP client.
 
-PHP version in use: 8.3.38
-
 ## Configuration
 
 ### Composer

@@ -3,7 +3,7 @@ schedules:
     displayName: "Weekly Monday Build"
     branches:
       include:
-        - ubi9-php83-wp709
+        - ubi9-php83-wp720
 
 # Continuous integration (CI) triggers cause a pipeline to run whenever you push
 # an update to the specified branches or you push specified tags.
@@ -11,7 +11,7 @@ trigger:
   batch: true
   branches:
     include:
-    - ubi9-php83-wp709
+    - ubi9-php83-wp720
   paths:
     exclude:
     - '*.md'

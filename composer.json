@@ -50,6 +50,7 @@
     "config": {
       "optimize-autoloader": true,
       "preferred-install": "auto",
+      "use-github-api": false,
       "allow-plugins": {
         "composer/installers": true,
         "johnpbloch/wordpress-core-installer": true,

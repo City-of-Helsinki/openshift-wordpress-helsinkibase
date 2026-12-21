@@ -15,7 +15,19 @@ Basic Composer configuration is defined in `composer.json`. Provide additional W
 - Repository format: repo_name type url (separated with "|" pipe character)
 - Package format: vendor-name/package-name:version (separated by space, version optional)
 
-When installing packages from [github.com](https://github.com/), provide personal access token with `COMPOSER_AUTH` - see [1](https://getcomposer.org/doc/03-cli.md#composer-auth) and [2](https://getcomposer.org/doc/articles/authentication-for-private-packages.md#github-oauth). The token is required for higher rate limits and accessing private repositories.
+Additional repositories and packages are added to `composer.json` before the build runs Composer, so dependencies are resolved only once. GitHub repositories are cloned with Git instead of read through the GitHub API (`use-github-api: false`), which keeps GitHub API usage low.
+
+#### Build secret contract
+
+A GitHub token is required for private repositories and package downloads. The build reads it only from a file:
+
+- Path: `.build-secrets/auth.json` in the build context.
+- Content: Composer auth JSON, see [1](https://getcomposer.org/doc/03-cli.md#composer-auth) and [2](https://getcomposer.org/doc/articles/authentication-for-private-packages.md#github-oauth), e.g. `{"github-oauth": {"github.com": "ghp_..."}}`.
+- OpenShift: build input secret in the BuildConfig, `spec.source.secrets[].destinationDir: .build-secrets`, with the key `auth.json`.
+
+The Dockerfile reads the file only in the `builder` stage, in the same command that runs Composer, and deletes it before the source is installed. The final image copies only the build output from the builder stage, so the token is not in the image environment, metadata, history or layers. Do not pass the token as a build argument or build environment variable: those end up in the image.
+
+For the transition period, `COMPOSER_AUTH` from the build environment is still used when the file is missing. That leaves the token in the image.
 
 See Docker section for examples.
 
@@ -61,11 +73,26 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
 ## Docker
 
 ### Build example
-    docker build --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' -t wp-helsinki-base .
+
+Put the token in the build context; `.build-secrets/` is in `.gitignore`.
+
+    mkdir -p .build-secrets
+    printf '%s' '{"github-oauth": {"github.com": "ghp_your_github_pat"}}' > .build-secrets/auth.json
+    docker build -t wp-helsinki-base .
+    rm -rf .build-secrets
 
 ### Build example, repositories and packages provided as build args
     docker build \
-    --build-arg COMPOSER_AUTH='{"github-oauth": {"github.com": "ghp_your_github_pat"}}' \
     --build-arg COMPOSER_REPOSITORIES="wordpress-helfi-helsinkiteema vcs https://github.com/City-of-Helsinki/wordpress-helfi-helsinkiteema | wordpress-helfi-site-core vcs https://github.com/City-of-Helsinki/wordpress-helfi-site-core" \
     --build-arg COMPOSER_PACKAGES="city-of-helsinki/wordpress-helfi-helsinkiteema city-of-helsinki/wordpress-helfi-site-core" \
-    -t wp-helsinki-base.
+    -t wp-helsinki-base .
+
+### Verify that the token is not in the image
+    docker image inspect wp-helsinki-base --format '{{json .Config.Env}}' | grep -c github-oauth   # expect 0
+    docker history --no-trunc wp-helsinki-base | grep -c -e COMPOSER_AUTH -e github-oauth        # expect 0
+    docker save wp-helsinki-base | grep -a -c ghp_your_github_pat                                    # layers, expect 0
+    docker run --rm --entrypoint sh wp-helsinki-base -c 'env | grep -c COMPOSER_AUTH; ls -a /opt/app-root/src/.build-secrets'   # expect 0 and missing
+
+## Web access
+
+`httpd-cfg/protect.conf` denies web access to `vendor/`, `config/`, `pipelines/`, `utils/`, `httpd-cfg/`, `.s2i/`, `composer.json`, `composer.lock`, `README.md` and direct requests to `wp-config.php`, and does not execute PHP files in `wp-content/uploads` over HTTP. PHP files in uploads can still be included from disk.

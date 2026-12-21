@@ -1,8 +1,66 @@
 #!/bin/bash
 echo -e "\n===== BEFORE S2I ASSEMBLE =====\n"
 
-echo "# Setup default php config"
-mv /tmp/src/config/wp-helfi.ini /etc/php.d/wp-helfi.ini
+echo -e "\n===== COMPOSER CONFIG =====\n"
+
+# Additional repositories and packages are written to composer.json before
+# the single Composer run in S2I assemble. Resolving the dependencies only
+# once keeps GitHub API usage low.
+if [[ ${COMPOSER_REPOSITORIES} ]]; then
+    echo "# Setup additional Composer repositories"
+
+    readarray -td "|" REPOSITORIES_LIST <<< "${COMPOSER_REPOSITORIES}"; declare -a REPOSITORIES_LIST;
+
+    for REPO_NAME_TYPE_URL in "${REPOSITORIES_LIST[@]}"
+    do
+        read -r REPO_NAME REPO_TYPE REPO_URL <<< "$(echo "${REPO_NAME_TYPE_URL}" | xargs)"
+
+        if [[ -z "${REPO_NAME}" ]]; then
+            continue
+        fi
+
+        if [[ -z "${REPO_TYPE}" || -z "${REPO_URL}" ]]; then
+            echo "# Invalid repository definition:"
+            echo "${REPO_NAME_TYPE_URL}"
+
+            exit 1
+        fi
+
+        echo "# Adding repository: ${REPO_NAME} ${REPO_TYPE} ${REPO_URL}"
+
+        # Prepend, like "composer config repositories.<name>" does
+        jq --arg type "${REPO_TYPE}" --arg url "${REPO_URL}" \
+            '.repositories = [{"type": $type, "url": $url}] + (.repositories // [])' \
+            /tmp/src/composer.json > /tmp/composer.json.tmp \
+            && mv /tmp/composer.json.tmp /tmp/src/composer.json \
+            || exit 1
+    done
+else
+    echo "# No additional Composer repositories to add"
+fi
+
+if [[ ${COMPOSER_PACKAGES} ]]; then
+    echo "# Add additional Composer packages"
+
+    for PACKAGE in ${COMPOSER_PACKAGES}
+    do
+        PACKAGE_NAME="${PACKAGE%%:*}"
+        PACKAGE_VERSION="*"
+        if [[ "${PACKAGE}" == *:* ]]; then
+            PACKAGE_VERSION="${PACKAGE#*:}"
+        fi
+
+        echo "# Adding package: ${PACKAGE_NAME} ${PACKAGE_VERSION}"
+
+        jq --arg name "${PACKAGE_NAME}" --arg version "${PACKAGE_VERSION}" \
+            '.require[$name] = $version' \
+            /tmp/src/composer.json > /tmp/composer.json.tmp \
+            && mv /tmp/composer.json.tmp /tmp/src/composer.json \
+            || exit 1
+    done
+else
+    echo "# No additional Composer packages to install"
+fi
 
 echo "# Backup composer.json"
 cp /tmp/src/composer.json /tmp/composer.json.bak
@@ -94,44 +152,6 @@ if [ ${S2I_ASSEMBLE_SUCCESS} -eq 0 ]; then
     chmod +x /usr/bin/composer
     chmod +w "${APP_DATA}/composer.json"
 
-    if [[ ${COMPOSER_REPOSITORIES} ]]; then
-        echo "# Setup additional Composer repositories"
-
-        readarray -td "|" REPOSITORIES_LIST <<< "${COMPOSER_REPOSITORIES}"; declare -a REPOSITORIES_LIST;
-
-        for REPO_NAME_TYPE_URL in "${REPOSITORIES_LIST[@]}"
-        do
-            echo "# Adding repository with following details: ${REPO_NAME_TYPE_URL}"
-            composer config repositories.$(echo "${REPO_NAME_TYPE_URL}" | xargs)
-            REPOSITORY_ADDED=$?
-
-            if [ ${REPOSITORY_ADDED} -ne 0 ]; then
-                echo "# Failed to add repository to Composer config:"
-                echo "${REPO_NAME_TYPE_URL}"
-
-                exit ${REPOSITORY_ADDED}
-            fi
-        done
-    else
-        echo "# No additional Composer repositories to add"
-    fi
-
-    if [[ ${COMPOSER_PACKAGES} ]]; then
-        echo "# Install additional Composer packages"
-
-        composer require ${COMPOSER_PACKAGES}
-        PACKAGES_INSTALLED=$?
-
-        if [ ${PACKAGES_INSTALLED} -ne 0 ]; then
-            echo "# Failed to require Composer packages:"
-            echo ${COMPOSER_PACKAGES} | tr ' ' '\n'
-
-            exit ${PACKAGES_INSTALLED}
-        fi
-    else
-        echo "# No additional Composer packages to install"
-    fi
-
     echo -e "\n===== FILE AND DIRECTORY PERMISSIONS =====\n"
 
     echo "# Set group ownership to root"
@@ -159,8 +179,8 @@ fi
 
 echo -e "\n===== S2I ASSEMBLE READY =====\n"
 
-# cleanup
-rm -rf /mnt/secrets/*
-rm -f "${APP_DATA}/.config/composer/auth.*"
+# cleanup, in case Composer wrote credentials to its home
+rm -f "${APP_DATA}"/.config/composer/auth.json
+rm -rf "${APP_DATA}/.build-secrets"
 
 exit ${S2I_ASSEMBLE_SUCCESS}

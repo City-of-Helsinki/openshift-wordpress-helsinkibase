@@ -5,12 +5,13 @@ echo -e "\n===== BEFORE S2I RUN =====\n"
 if ! wp core is-installed; then
     echo "# Setup default database tables"
 
+    # Random initial password, not printed. Reset right after the install.
     wp core install \
         --url="${WORDPRESS_TEMP_URL}" \
         --title="${WORDPRESS_SITE_TITLE}" \
         --admin_user="${WORDPRESS_ADMIN_EMAIL}" \
         --admin_email="${WORDPRESS_ADMIN_EMAIL}" \
-        --admin_password="${WORDPRESS_ADMIN_TEMP_PASSWORD}" \
+        --admin_password="$(head -c 48 /dev/urandom | base64 | tr -d '\n')" \
         --locale=${WORDPRESS_LOCALE} \
         --skip-email
 

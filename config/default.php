@@ -78,3 +78,29 @@ maybe_define_env_const( 'WP_MEMORY_LIMIT', 'get_env_value', 'WORDPRESS_MEMORY_LI
 
 // Revisions
 maybe_define_env_const( 'WP_POST_REVISIONS', 'get_int_env_value', 'WORDPRESS_POST_REVISIONS', 5 );
+
+// WP Resilient Logger
+if ( ! defined( 'RESILIENT_LOGGER_SETTINGS' ) ) {
+    define('RESILIENT_LOGGER_SETTINGS', [
+      'sources' => [
+        [
+          'factory' => 'helsinki_wp_resilient_logger_wsal_log_source',
+        ],
+      ],
+      'targets' => [
+        [
+          'class' => 'ResilientLogger\Targets\ElasticsearchLogTarget',
+          'es_url' => getenv('AUDIT_LOG_ES_URL') ?: 'http://host.docker.internal:9200',
+          'es_username' => getenv('AUDIT_LOG_ES_USERNAME') ?: '',
+          'es_password' => getenv('AUDIT_LOG_ES_PASSWORD') ?: '',
+          'es_index' => getenv('AUDIT_LOG_ES_INDEX') ?: 'index-name',
+        ]
+      ],
+      'origin'                 => getenv('AUDIT_LOG_ORIGIN') ?: '',
+      'store_old_entries_days' => 30,
+      'batch_limit'            => 5000,
+      'chunk_size'             => 500,
+      'submit_unsent_entries'  => true,
+      'clear_sent_entries'     => true,
+    ]);
+}

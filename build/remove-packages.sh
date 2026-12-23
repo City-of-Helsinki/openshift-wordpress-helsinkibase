@@ -22,12 +22,12 @@ BUILD_TOOLS=(
 GIT=(git 'git-*' perl-Git openssh openssh-clients)
 NODEJS=(nodejs 'nodejs-*' npm)
 PERL=(perl 'perl-*')
-SYSTEM_TOOLS=(
+SUBSCRIPTION_MANAGER=(
     'subscription-manager*' libdnf-plugin-subscription-manager
     python3-cloud-what python3-subscription-manager-rhsm
-    environment-modules scl-utils tcl man-db groff-base info
-    vim-minimal lsof rsync wget unzip zip epel-release
 )
+MANUALS=(environment-modules scl-utils tcl man-db groff-base)
+SYSTEM_TOOLS=(vim-minimal lsof rsync wget unzip zip epel-release)
 
 # Used by the site, WP-CLI, the scripts of this repository, the S2I run script
 # (gettext: envsubst, python3: cgroup-limits) and "oc cp" (tar)
@@ -97,6 +97,8 @@ remove_group "Git" "${GIT[@]}"
 remove_group "Node.js" "${NODEJS[@]}"
 remove_group "build tools" "${BUILD_TOOLS[@]}"
 remove_group "Perl" "${PERL[@]}"
+remove_group "subscription manager" "${SUBSCRIPTION_MANAGER[@]}"
+remove_group "manuals and environment modules" "${MANUALS[@]}"
 remove_group "system tools" "${SYSTEM_TOOLS[@]}"
 step "packages: clean cache" dnf clean all
 

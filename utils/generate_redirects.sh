@@ -15,7 +15,8 @@
 #   type  301 or 302 (default 302).
 #
 # Invalid entries are skipped and reported in the container log; they never
-# end up in the Apache configuration.
+# end up in the Apache configuration. The same applies to an entry that would
+# redirect a domain or a path to itself, because it causes a redirect loop.
 #
 # Usage: generate_redirects.sh <output file>
 #
@@ -53,6 +54,14 @@ regex_escape() {
 # Escape characters Apache interprets in a substitution ($N and %N references)
 substitution_escape() {
     sed 's/[$%]/\\&/g' <<< "$1"
+}
+
+# Host of a URL in lower case, without the port
+hostname_of() {
+    local name="${1#*://}"
+    name="${name%%[/?#]*}"
+    name="${name%:*}"
+    printf '%s' "${name,,}"
 }
 
 skip() {
@@ -99,6 +108,17 @@ while IFS=$'\t' read -r from to type; do
 
     target_path="${to#*://*/}"
     [ "${target_path}" = "${to}" ] && target_path=""
+
+    # A domain root source matches every path, also the target page
+    target_host="$(hostname_of "${to}")"
+    if [ -n "${host}" ] && [ "$(hostname_of "${from}")" = "${target_host}" ]; then
+        source_page="${path#/}"
+        target_page="${target_path%%[?#]*}"
+        if [ -z "${source_page}" ] || [ "${source_page%/}" = "${target_page%/}" ]; then
+            skip "redirects to itself" "${from}" "${to}"
+            continue
+        fi
+    fi
 
     {
         echo ""

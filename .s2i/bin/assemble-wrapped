@@ -161,10 +161,6 @@ if [ ${S2I_ASSEMBLE_SUCCESS} -eq 0 ]; then
     find ${APP_DATA} -type f -exec chmod g-w,o-rwx {} +
     find ${APP_DATA} -type d -exec chmod g-w,o-rwx {} +
 
-    echo "# Selectively add group write"
-    chmod g+rw "${APP_DATA}/httpd-cfg/redirects.conf"
-    chmod -R g+rw "${APP_DATA}/httpd-cfg"
-
     echo "# Ensure group execute on all directories"
     find ${APP_DATA} -type d -exec chmod g+X {} +
 

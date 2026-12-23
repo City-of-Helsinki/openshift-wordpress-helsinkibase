@@ -162,3 +162,5 @@ Put the token in the build context; `.build-secrets/` is in `.gitignore`.
 ## Web access
 
 `httpd-cfg/protect.conf` denies web access to `vendor/`, `config/`, `pipelines/`, `utils/`, `httpd-cfg/`, `.s2i/`, `composer.json`, `composer.lock`, `README.md` and direct requests to `wp-config.php`, and does not execute PHP files in `wp-content/uploads` over HTTP. PHP files in uploads can still be included from disk.
+
+It also disables directory browsing and denies hidden files and sensitive file types, e.g. `.env`, `.sql` and `.bak`. Compression and expires headers are in `httpd-cfg/performance.conf`. `.htaccess` has only the WordPress rules: `xmlrpc.php`, user enumeration and permalinks.

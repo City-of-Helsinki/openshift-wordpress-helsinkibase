@@ -20,8 +20,8 @@
 #
 # Usage: generate_redirects.sh <output file>
 #
-# httpd-cfg/redirects.conf enables RewriteEngine and SSLProxyEngine and
-# includes the output file before its own rules.
+# httpd-cfg/redirects.conf enables RewriteEngine and includes the output file
+# before its own rules.
 
 output="${1:?Usage: generate_redirects.sh <output file>}"
 

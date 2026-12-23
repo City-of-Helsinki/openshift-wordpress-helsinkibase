@@ -50,7 +50,7 @@ PHP sends mail with msmtp, see `sendmail_path` in `config/wp-helfi.ini`. The del
 | SMTP_HOST | relay.hel.fi | SMTP server |
 | SMTP_PORT | 25 | SMTP port |
 | SMTP_FROM | noreply@hel.fi | Envelope sender |
-| SMTP_TLS | off | `on` sends mail with STARTTLS |
+| SMTP_TLS | on | STARTTLS with a valid server certificate is required. `off` sends mail unencrypted |
 
 A default is used only when the variable is not set. An empty value is not replaced.
 

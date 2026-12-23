@@ -83,6 +83,24 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
 | AUDIT_LOG_WSAL_DISALLOW_EDIT_SETTINGS | bool | Sets `RESILIENT_LOGGER_WSAL_DISALLOW_EDIT_SETTINGS` constant and disables WSAL settings view and editing |
 | AUDIT_LOG_USE_WP_CRON | bool | Sets `RESILIENT_LOGGER_USE_WP_CRON` constant and enables WP cron schedule for submitting and clearing log entries. |
 
+## Read-only root filesystem
+
+The container writes only to `/tmp` and to `wp-content/uploads`, so it can be run with `readOnlyRootFilesystem: true`. Mount an `emptyDir` volume at `/tmp` and the persistent volume at `/opt/app-root/src/wp-content/uploads`.
+
+`build/finalize.sh` links the places where the S2I run script, Apache and php-fpm write to `/tmp/runtime`, and `utils/prepare_runtime.sh` creates the directories when the container starts. The S2I run script itself works as before.
+
+Commands that do not run the S2I run script, such as the CronJob, have no generated `php.ini`. PHP settings they need must be in `config/wp-helfi.ini`.
+
+Local test:
+
+    docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --user 1001810000:0 -p 8080:8080 --env-file .env wp-helsinki-base
+
+With Podman, add `--read-only-tmpfs=false`. Otherwise Podman mounts an empty `/run`, which hides the links.
+
+## Logging
+
+Apache access and error logs, PHP and WordPress errors and the msmtp log go to the container log. No log files are written.
+
 ## Build log
 
 The build scripts hide the output of successful steps. Each step prints one line; warnings are shown where they matter (e.g. abandoned Composer packages).

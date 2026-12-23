@@ -2,6 +2,9 @@
 
 echo -e "\n===== BEFORE S2I RUN =====\n"
 
+echo "# Preparing runtime directories"
+bash "${APP_DATA}/utils/prepare_runtime.sh" || exit 1
+
 if ! wp core is-installed; then
     echo "# Setup default database tables"
 
@@ -21,8 +24,7 @@ else
 fi
 
 echo -e "\n# Generating Apache httpd redirects"
-mkdir -p /tmp/runtime
-bash "${APP_DATA}/utils/generate_redirects.sh" /tmp/runtime/generated-redirects.conf
+bash "${APP_DATA}/utils/generate_redirects.sh" "${APP_RUNTIME_DIR}/generated-redirects.conf"
 
 echo -e "\n===== S2I RUN =====\n"
 exec /usr/libexec/s2i/run

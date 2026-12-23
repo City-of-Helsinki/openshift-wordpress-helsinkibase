@@ -18,6 +18,9 @@ USER 0
 ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli-nightly.phar"
 ENV WP_CLI_CACHE_DIR=/tmp/wp-cli/cache
 
+# Runtime files, see utils/prepare_runtime.sh
+ENV APP_RUNTIME_DIR=/tmp/runtime
+
 COPY build/lib.sh build/install-runtime.sh /usr/local/lib/helsinki-build/
 RUN bash /usr/local/lib/helsinki-build/install-runtime.sh
 
@@ -73,7 +76,7 @@ ENV WORDPRESS_VERSION=${WORDPRESS_VERSION}
 COPY --from=builder /opt/app-root /opt/app-root
 COPY --from=builder /usr/bin/composer /usr/bin/composer
 
-# Permissions, configuration tests and build information
+# Runtime directories, configuration tests and build information
 COPY build/lib.sh build/finalize.sh /usr/local/lib/helsinki-build/
 RUN bash /usr/local/lib/helsinki-build/finalize.sh
 

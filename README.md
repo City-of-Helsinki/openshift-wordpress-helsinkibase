@@ -97,6 +97,14 @@ Local test:
 
 With Podman, add `--read-only-tmpfs=false`. Otherwise Podman mounts an empty `/run`, which hides the links.
 
+## Packages in the final image
+
+The S2I base image contains Git, Node.js, compilers and development files. `build/remove-packages.sh` removes them and other tools that the site does not need from the final image. Composer is available only during the build.
+
+Packages needed by WordPress, WP-CLI, the scripts of this repository, the S2I run script and `oc cp` are listed in the script. The build fails if a required command or a PHP extension is missing after the removal. If a required package depends on a package to be removed, that group stays in the image and the build log has a `WARN  Packages not removed` line.
+
+The removed files are still in the layers of the base image, so the image size does not decrease.
+
 ## Logging
 
 Apache access and error logs, PHP and WordPress errors and the msmtp log go to the container log. No log files are written.

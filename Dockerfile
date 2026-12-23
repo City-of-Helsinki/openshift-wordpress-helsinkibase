@@ -74,11 +74,12 @@ ENV WORDPRESS_VERSION=${WORDPRESS_VERSION}
 
 # Build output only
 COPY --from=builder /opt/app-root /opt/app-root
-COPY --from=builder /usr/bin/composer /usr/bin/composer
 
-# Runtime directories, configuration tests and build information
-COPY build/lib.sh build/finalize.sh /usr/local/lib/helsinki-build/
-RUN bash /usr/local/lib/helsinki-build/finalize.sh
+# Removal of packages that only builds need, runtime directories,
+# configuration tests and build information
+COPY build/lib.sh build/remove-packages.sh build/finalize.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/remove-packages.sh && \
+    bash /usr/local/lib/helsinki-build/finalize.sh
 
 # Set the default command for the resulting image
 CMD /opt/app-root/src/.s2i/bin/run-wrapped

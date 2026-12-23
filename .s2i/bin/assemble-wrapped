@@ -120,8 +120,8 @@ rm -rf "${SRC_DIR:?}"/{build,pipelines,Dockerfile,.dockerignore,.gitattributes,.
 
 step -w "composer: install packages (S2I assemble)" /usr/libexec/s2i/assemble
 
-mv "${APP_DATA}/composer.phar" /usr/bin/composer
-chmod 755 /usr/bin/composer
+# Composer is not needed in the final image
+rm -f "${APP_DATA}/composer.phar"
 
 # --- Cleanup and permissions -------------------------------------------------
 

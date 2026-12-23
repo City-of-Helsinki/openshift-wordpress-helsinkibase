@@ -41,6 +41,19 @@ Should you require per project configuration, create a `config/custom.php` file 
 
 The default configuration is only applied to the selected WordPress constants, which have not been defined in the custom configuration file.
 
+### Mail
+
+PHP sends mail with msmtp, see `sendmail_path` in `config/wp-helfi.ini`. The delivery log goes to the container log.
+
+|ENV|Default|Description|
+|-|-|-|
+| SMTP_HOST | relay.hel.fi | SMTP server |
+| SMTP_PORT | 25 | SMTP port |
+| SMTP_FROM | noreply@hel.fi | Envelope sender |
+| SMTP_TLS | off | `on` sends mail with STARTTLS |
+
+A default is used only when the variable is not set. An empty value is not replaced.
+
 ### Audit logging
 
 You can setup audit logging for the WordPress site by requiring [WP Resilient Logger](https://github.com/City-of-Helsinki/wp-resilient-logger) and [WP Activity Log](https://wordpress.org/plugins/wp-security-audit-log/). These will be installed as must-use plugins.

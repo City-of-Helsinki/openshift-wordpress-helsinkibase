@@ -163,7 +163,6 @@ if [ ${S2I_ASSEMBLE_SUCCESS} -eq 0 ]; then
 
     echo "# Selectively add group write"
     chmod g+rw "${APP_DATA}/httpd-cfg/redirects.conf"
-    chmod g+rw "${APP_DATA}/.msmtprc"
     chmod -R g+rw "${APP_DATA}/httpd-cfg"
 
     echo "# Ensure group execute on all directories"

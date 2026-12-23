@@ -91,8 +91,6 @@ RUN mkdir -p ${PHP_FPM_RUN_DIR} && \
     chmod -R a+rwx ${PHP_SYSCONF_PATH}/php.ini && \
     chmod -R a+rwx ${PHP_SYSCONF_PATH}/php.d/10-opcache.ini && \
     chmod 777 /run/httpd && \
-    chmod 777 ~/.msmtprc && \
-    touch /var/log/msmtp.log && chmod 777 /var/log/msmtp.log && \
     chmod -R 777 /opt/app-root/src/.cache
 
 # Set the default command for the resulting image

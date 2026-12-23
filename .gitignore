@@ -1,0 +1,2 @@
+# Composer auth for local builds, see README
+.build-secrets/

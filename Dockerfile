@@ -13,24 +13,20 @@ ENV DISPLAY_ERRORS=OFF
 # Set user ID
 USER 0
 
-# Install required packages
-RUN dnf install -y mysql jq && \
-    dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm && \
-    dnf install -y msmtp && \
-    dnf clean all
+# Packages and WP CLI. The build scripts hide the output of successful steps
+# and end a failed build with an error section, see build/lib.sh and README.
+ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli-nightly.phar"
+ENV WP_CLI_CACHE_DIR=/tmp/wp-cli/cache
+
+# Runtime files, see utils/prepare_runtime.sh
+ENV APP_RUNTIME_DIR=/tmp/runtime
+
+COPY build/lib.sh build/install-runtime.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/install-runtime.sh
 
 # PHP and php-fpm settings
 COPY config/wp-helfi.ini /etc/php.d/wp-helfi.ini
 COPY config/php-fpm-helfi.conf /etc/php-fpm.d/zz-helfi.conf
-
-# WP CLI
-ARG WP_CLI_URL="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli-nightly.phar"
-
-RUN wget $WP_CLI_URL -O /usr/bin/wp && \
-    chmod +x /usr/bin/wp
-
-# Remove part which runs file permission operations
-RUN sed -i '/mkdir -p ${PHP_FPM_RUN_DIR}/,/chown -R 1001:0 ${PHP_FPM_LOG_PATH}/d' /usr/libexec/s2i/run
 
 # ========================================
 # Builder: installs WordPress and Composer packages. The only stage that
@@ -41,8 +37,8 @@ FROM base AS builder
 
 # Git for Composer: GitHub repositories are cloned instead of read through
 # the GitHub API (composer.json: use-github-api false) to avoid API rate limits
-RUN dnf install -y git && \
-    dnf clean all
+RUN bash -c '. /usr/local/lib/helsinki-build/lib.sh; \
+    step "packages: install git" dnf install -y git'
 
 # Composer config
 ARG COMPOSER_REPOSITORIES=""
@@ -66,8 +62,7 @@ RUN if [ -f /tmp/src/.build-secrets/auth.json ]; then \
         export COMPOSER_AUTH="$(cat /tmp/src/.build-secrets/auth.json)"; \
     fi && \
     rm -rf /tmp/src/.build-secrets && \
-    chmod +x /tmp/src/.s2i/bin/assemble-wrapped /tmp/src/.s2i/bin/run-wrapped && \
-    /tmp/src/.s2i/bin/assemble-wrapped
+    bash /tmp/src/.s2i/bin/assemble-wrapped
 
 # ========================================
 # Final image
@@ -81,19 +76,9 @@ ENV WORDPRESS_VERSION=${WORDPRESS_VERSION}
 COPY --from=builder /opt/app-root /opt/app-root
 COPY --from=builder /usr/bin/composer /usr/bin/composer
 
-# Set proper permissions
-RUN mkdir -p ${PHP_FPM_RUN_DIR} && \
-    chmod -R a+rwx ${PHP_FPM_RUN_DIR} && \
-    chown -R 1001:0 ${PHP_FPM_RUN_DIR} && \
-    mkdir -p ${PHP_FPM_LOG_PATH} && \
-    chmod -R a+rwx ${PHP_FPM_LOG_PATH} && \
-    chown -R 1001:0 ${PHP_FPM_LOG_PATH} && \
-    chmod -R a+rwx ${PHP_SYSCONF_PATH}/php.ini && \
-    chmod -R a+rwx ${PHP_SYSCONF_PATH}/php.d/10-opcache.ini && \
-    chmod 777 /run/httpd && \
-    chmod 777 ~/.msmtprc && \
-    touch /var/log/msmtp.log && chmod 777 /var/log/msmtp.log && \
-    chmod -R 777 /opt/app-root/src/.cache
+# Runtime directories, configuration tests and build information
+COPY build/lib.sh build/finalize.sh /usr/local/lib/helsinki-build/
+RUN bash /usr/local/lib/helsinki-build/finalize.sh
 
 # Set the default command for the resulting image
 CMD /opt/app-root/src/.s2i/bin/run-wrapped

@@ -41,6 +41,19 @@ Should you require per project configuration, create a `config/custom.php` file 
 
 The default configuration is only applied to the selected WordPress constants, which have not been defined in the custom configuration file.
 
+### Mail
+
+PHP sends mail with msmtp, see `sendmail_path` in `config/wp-helfi.ini`. The delivery log goes to the container log.
+
+|ENV|Default|Description|
+|-|-|-|
+| SMTP_HOST | relay.hel.fi | SMTP server |
+| SMTP_PORT | 25 | SMTP port |
+| SMTP_FROM | noreply@hel.fi | Envelope sender |
+| SMTP_TLS | off | `on` sends mail with STARTTLS |
+
+A default is used only when the variable is not set. An empty value is not replaced.
+
 ### Audit logging
 
 You can setup audit logging for the WordPress site by requiring [WP Resilient Logger](https://github.com/City-of-Helsinki/wp-resilient-logger) and [WP Activity Log](https://wordpress.org/plugins/wp-security-audit-log/). These will be installed as must-use plugins.
@@ -70,6 +83,59 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
 | AUDIT_LOG_WSAL_DISALLOW_EDIT_SETTINGS | bool | Sets `RESILIENT_LOGGER_WSAL_DISALLOW_EDIT_SETTINGS` constant and disables WSAL settings view and editing |
 | AUDIT_LOG_USE_WP_CRON | bool | Sets `RESILIENT_LOGGER_USE_WP_CRON` constant and enables WP cron schedule for submitting and clearing log entries. |
 
+## Read-only root filesystem
+
+The container writes only to `/tmp` and to `wp-content/uploads`, so it can be run with `readOnlyRootFilesystem: true`. Mount an `emptyDir` volume at `/tmp` and the persistent volume at `/opt/app-root/src/wp-content/uploads`.
+
+`build/finalize.sh` links the places where the S2I run script, Apache and php-fpm write to `/tmp/runtime`, and `utils/prepare_runtime.sh` creates the directories when the container starts. The S2I run script itself works as before.
+
+Commands that do not run the S2I run script, such as the CronJob, have no generated `php.ini`. PHP settings they need must be in `config/wp-helfi.ini`.
+
+Local test:
+
+    docker run --rm --read-only --tmpfs /tmp:rw,mode=1777 --user 1001810000:0 -p 8080:8080 --env-file .env wp-helsinki-base
+
+With Podman, add `--read-only-tmpfs=false`. Otherwise Podman mounts an empty `/run`, which hides the links.
+
+## Logging
+
+Apache access and error logs, PHP and WordPress errors and the msmtp log go to the container log. No log files are written.
+
+## Build log
+
+The build scripts hide the output of successful steps. Each step prints one line; warnings are shown where they matter (e.g. abandoned Composer packages).
+
+```
+OK    packages: install msmtp (6s)
+INFO  Composer: 2 additional repositories, 5 additional packages
+WARN  WordPress language pack sv_SE is not available for 7.2
+BUILD_INFO {"image":"site","php":"8.3.30","wordpress":"7.2","extensions":["bcmath","calendar","..."]}
+```
+
+`BUILD_INFO` is the last line of the build scripts, and it is printed only when they succeed. A failed build ends with one error section:
+
+```
+===== BUILD ERROR BEGIN =====
+step: composer: install packages (S2I assemble)
+exit_code: 2
+category: package-version
+summary: Root composer.json requires vendor/package 9.9, found vendor/package[1.0.0, ..., 1.4.2] but it does not match the constraint.
+command: /usr/libexec/s2i/assemble
+----- output (last 150 lines) -----
+...
+===== BUILD ERROR END =====
+```
+
+| category | Cause |
+|----------|-------|
+| `github-rate-limit` | GitHub rate limit exhausted |
+| `github-auth` | GitHub token missing, invalid or expired |
+| `repository-not-found` | Composer repository not found or not accessible |
+| `package-version` | Package or version not found, or an invalid version constraint |
+| `unknown` | Any other failure |
+
+Failures outside the build scripts (e.g. pulling the base image, out of memory, timeout) produce no error section; the OpenShift Build object's `status.reason` and `status.message` describe them.
+
 ## Docker
 
 ### Build example
@@ -96,3 +162,5 @@ Put the token in the build context; `.build-secrets/` is in `.gitignore`.
 ## Web access
 
 `httpd-cfg/protect.conf` denies web access to `vendor/`, `config/`, `pipelines/`, `utils/`, `httpd-cfg/`, `.s2i/`, `composer.json`, `composer.lock`, `README.md` and direct requests to `wp-config.php`, and does not execute PHP files in `wp-content/uploads` over HTTP. PHP files in uploads can still be included from disk.
+
+It also disables directory browsing and denies hidden files and sensitive file types, e.g. `.env`, `.sql` and `.bak`. Compression and expires headers are in `httpd-cfg/performance.conf`. `.htaccess` has only the WordPress rules: `xmlrpc.php`, user enumeration and permalinks.

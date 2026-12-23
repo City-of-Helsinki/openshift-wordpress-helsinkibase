@@ -1,186 +1,144 @@
 #!/bin/bash
-echo -e "\n===== BEFORE S2I ASSEMBLE =====\n"
+#
+# Assembles the site ("builder" build stage): completes composer.json,
+# downloads WordPress and runs S2I assemble, which installs the source and
+# the Composer packages into the application directory.
+#
+# Environment:
+#   COMPOSER_AUTH          Composer auth JSON
+#   COMPOSER_REPOSITORIES  Extra repositories: "name type url | name type url"
+#   COMPOSER_PACKAGES      Extra packages: "vendor/package:version ..."
+#   WORDPRESS_VERSION      WordPress version to install (default: latest)
 
-echo -e "\n===== COMPOSER CONFIG =====\n"
+# shellcheck source=../../build/lib.sh
+. /usr/local/lib/helsinki-build/lib.sh
+
+SRC_DIR=/tmp/src
+
+# --- Composer configuration --------------------------------------------------
 
 # Additional repositories and packages are written to composer.json before
 # the single Composer run in S2I assemble. Resolving the dependencies only
-# once keeps GitHub API usage low.
-if [[ ${COMPOSER_REPOSITORIES} ]]; then
-    echo "# Setup additional Composer repositories"
+# once keeps GitHub usage low.
 
-    readarray -td "|" REPOSITORIES_LIST <<< "${COMPOSER_REPOSITORIES}"; declare -a REPOSITORIES_LIST;
+# Usage: edit_composer_json <jq arguments...>
+edit_composer_json() {
+    jq "$@" "${SRC_DIR}/composer.json" > /tmp/composer.json.tmp
+    mv /tmp/composer.json.tmp "${SRC_DIR}/composer.json"
+}
 
-    for REPO_NAME_TYPE_URL in "${REPOSITORIES_LIST[@]}"
-    do
-        read -r REPO_NAME REPO_TYPE REPO_URL <<< "$(echo "${REPO_NAME_TYPE_URL}" | xargs)"
+if [ -z "${COMPOSER_AUTH:-}" ] || [ "${COMPOSER_AUTH}" = "{}" ]; then
+    warn "No Composer credentials: private repositories are not available"
+fi
 
-        if [[ -z "${REPO_NAME}" ]]; then
-            continue
+repository_count=0
+if [ -n "${COMPOSER_REPOSITORIES:-}" ]; then
+    readarray -td "|" REPOSITORIES_LIST <<< "${COMPOSER_REPOSITORIES}"
+
+    for repository in "${REPOSITORIES_LIST[@]}"; do
+        read -r REPO_NAME REPO_TYPE REPO_URL <<< "$(echo "${repository}" | xargs)"
+        [ -n "${REPO_NAME}" ] || continue
+
+        if [ -z "${REPO_TYPE}" ] || [ -z "${REPO_URL}" ]; then
+            fail "composer: add repository ${REPO_NAME}" unknown "Invalid repository definition: ${repository}"
         fi
-
-        if [[ -z "${REPO_TYPE}" || -z "${REPO_URL}" ]]; then
-            echo "# Invalid repository definition:"
-            echo "${REPO_NAME_TYPE_URL}"
-
-            exit 1
-        fi
-
-        echo "# Adding repository: ${REPO_NAME} ${REPO_TYPE} ${REPO_URL}"
 
         # Prepend, like "composer config repositories.<name>" does
-        jq --arg type "${REPO_TYPE}" --arg url "${REPO_URL}" \
-            '.repositories = [{"type": $type, "url": $url}] + (.repositories // [])' \
-            /tmp/src/composer.json > /tmp/composer.json.tmp \
-            && mv /tmp/composer.json.tmp /tmp/src/composer.json \
-            || exit 1
+        # shellcheck disable=SC2016
+        step "composer: add repository ${REPO_NAME}" edit_composer_json \
+            --arg type "${REPO_TYPE}" --arg url "${REPO_URL}" \
+            '.repositories = [{"type": $type, "url": $url}] + (.repositories // [])'
+        repository_count=$((repository_count + 1))
     done
-else
-    echo "# No additional Composer repositories to add"
 fi
 
-if [[ ${COMPOSER_PACKAGES} ]]; then
-    echo "# Add additional Composer packages"
+package_count=0
+if [ -n "${COMPOSER_PACKAGES:-}" ]; then
+    read -r -d '' -a PACKAGE_LIST <<< "${COMPOSER_PACKAGES}" || true
 
-    for PACKAGE in ${COMPOSER_PACKAGES}
-    do
-        PACKAGE_NAME="${PACKAGE%%:*}"
-        PACKAGE_VERSION="*"
-        if [[ "${PACKAGE}" == *:* ]]; then
-            PACKAGE_VERSION="${PACKAGE#*:}"
-        fi
+    for package in "${PACKAGE_LIST[@]}"; do
+        # Packages without a version accept any version; the newest stable
+        # version is installed (prefer-stable).
+        package_version="*"
+        [[ "${package}" == *:* ]] && package_version="${package#*:}"
 
-        echo "# Adding package: ${PACKAGE_NAME} ${PACKAGE_VERSION}"
-
-        jq --arg name "${PACKAGE_NAME}" --arg version "${PACKAGE_VERSION}" \
-            '.require[$name] = $version' \
-            /tmp/src/composer.json > /tmp/composer.json.tmp \
-            && mv /tmp/composer.json.tmp /tmp/src/composer.json \
-            || exit 1
+        # shellcheck disable=SC2016
+        step "composer: add package ${package%%:*} ${package_version}" edit_composer_json \
+            --arg name "${package%%:*}" --arg version "${package_version}" \
+            '.require[$name] = $version'
+        package_count=$((package_count + 1))
     done
-else
-    echo "# No additional Composer packages to install"
 fi
 
-echo "# Backup composer.json"
-cp /tmp/src/composer.json /tmp/composer.json.bak
+info "Composer: ${repository_count} additional repositories, ${package_count} additional packages"
 
-echo -e "\n===== INSTALL WORDPRESS CORE =====\n"
+# --- WordPress core ----------------------------------------------------------
 
-echo "# Backup custom WordPress files"
-mv /tmp/src/.htaccess /tmp/.htaccess.bak
-mv /tmp/src/wp-cli.yml /tmp/wp-cli.yml.bak
-mv /tmp/src/wp-config.php /tmp/wp-config.php.bak
+# Custom files are kept safe from the core download
+CUSTOM_FILES=(.htaccess wp-cli.yml wp-config.php)
+mkdir -p /tmp/custom-files
+for file in "${CUSTOM_FILES[@]}"; do
+    mv "${SRC_DIR}/${file}" /tmp/custom-files/
+done
 
-echo -e "\n# Download WordPress core"
+core_download_args=(--path="${SRC_DIR}" --skip-content --force --allow-root)
 if [ -n "${WORDPRESS_VERSION:-}" ]; then
-    wp core download \
-        --version="${WORDPRESS_VERSION}" \
-        --path=/tmp/src \
-        --skip-content \
-        --force \
-        --allow-root
-else
-    wp core download \
-        --path=/tmp/src \
-        --skip-content \
-        --force \
-        --allow-root
-
-    WORDPRESS_VERSION=$(sed -n "s/^\$wp_version = '\([^']*\)';/\1/p" /tmp/src/wp-includes/version.php)
+    core_download_args+=(--version="${WORDPRESS_VERSION}")
 fi
 
-WP_CORE_DOWNLOADED=$?
-if [ ${WP_CORE_DOWNLOADED} -ne 0 ]; then
-    echo -e "\n# Failed to download WordPress core"
+step "wordpress: download core ${WORDPRESS_VERSION:-latest}" wp core download "${core_download_args[@]}"
 
-    exit ${WP_CORE_DOWNLOADED}
-fi
+WORDPRESS_VERSION="$(wp core version --path="${SRC_DIR}" --allow-root)"
 
-echo -e "\n# Verify WordPress core checksums"
-wp core verify-checksums \
-    --version="${WORDPRESS_VERSION}" \
-    --path=/tmp/src \
-    --allow-root
+step "wordpress: verify checksums ${WORDPRESS_VERSION}" \
+    wp core verify-checksums --version="${WORDPRESS_VERSION}" --path="${SRC_DIR}" --allow-root
 
-WP_CORE_CHECKSUM_VERIFIED=$?
-if [ ${WP_CORE_CHECKSUM_VERIFIED} -ne 0 ]; then
-    echo -e "\n# Failed to verify WordPress core checksums"
+for file in "${CUSTOM_FILES[@]}"; do
+    mv "/tmp/custom-files/${file}" "${SRC_DIR}/${file}"
+done
 
-    exit ${WP_CORE_CHECKSUM_VERIFIED}
-fi
+mkdir -p "${SRC_DIR}/wp-content/languages"
 
-echo -e "\n# Restore custom WordPress files"
-mv /tmp/.htaccess.bak /tmp/src/.htaccess
-mv /tmp/wp-cli.yml.bak /tmp/src/wp-cli.yml
-mv /tmp/wp-config.php.bak /tmp/src/wp-config.php
+for locale in fi sv_SE; do
+    if curl -fsSL \
+        "https://downloads.wordpress.org/translation/core/${WORDPRESS_VERSION}/${locale}.zip" \
+        -o "/tmp/${locale}.zip" 2> /dev/null \
+        && unzip -oq "/tmp/${locale}.zip" -d "${SRC_DIR}/wp-content/languages"
+    then
+        echo "OK    wordpress: language pack ${locale}"
+    else
+        warn "WordPress language pack ${locale} is not available for ${WORDPRESS_VERSION}"
+    fi
 
-echo -e "\n# Download WordPress languages"
-if [ -n "${WORDPRESS_VERSION:-}" ]; then
-    mkdir -p /tmp/src/wp-content/languages
+    rm -f "/tmp/${locale}.zip"
+done
 
-    for locale in fi sv_SE; do
-        if curl -fsSL \
-            "https://downloads.wordpress.org/translation/core/${WORDPRESS_VERSION}/${locale}.zip" \
-            -o "/tmp/${locale}.zip"
-        then
-            unzip -oq "/tmp/${locale}.zip" -d /tmp/src/wp-content/languages
-            rm -f "/tmp/${locale}.zip"
+# --- Application source and Composer packages --------------------------------
 
-            echo "Success: Downloaded WordPress language pack: ${locale}"
-        else
-            echo "Warning: Failed to download WordPress language pack: ${locale}"
-            rm -f "/tmp/${locale}.zip"
-        fi
-    done
-else
-    echo "Warning: Unable to determine downloaded WordPress version"
-fi
+# Files that only the build needs
+rm -rf "${SRC_DIR:?}"/{build,pipelines,Dockerfile,.dockerignore,.gitattributes,.gitignore}
 
-echo -e "\n===== S2I ASSEMBLE =====\n"
-/usr/libexec/s2i/assemble
-S2I_ASSEMBLE_SUCCESS=$?
+step -w "composer: install packages (S2I assemble)" /usr/libexec/s2i/assemble
 
-if [ ${S2I_ASSEMBLE_SUCCESS} -eq 0 ]; then
-    echo -e "\n===== S2I ASSEMBLE SUCCESSFUL =====\n"
+mv "${APP_DATA}/composer.phar" /usr/bin/composer
+chmod 755 /usr/bin/composer
 
-    echo "# Restore composer.json"
-    mv /tmp/composer.json.bak "${APP_DATA}/composer.json"
+# --- Cleanup and permissions -------------------------------------------------
 
-    echo "# Setup composer bin"
-    mv "${APP_DATA}/composer.phar" /usr/bin/composer
-    chmod +x /usr/bin/composer
-    chmod +w "${APP_DATA}/composer.json"
+# Composer cache, and credentials in case Composer wrote them to its home
+rm -rf "${APP_DATA}/.cache" "${APP_DATA}/.config/composer/auth.json" "${APP_DATA}/.build-secrets"
 
-    echo -e "\n===== FILE AND DIRECTORY PERMISSIONS =====\n"
+# Packages cloned with Git include their whole history
+find "${APP_DATA}" -name .git -prune -exec rm -rf {} +
 
-    echo "# Set group ownership to root"
-    chgrp -R root ${APP_DATA}
+# The runtime user (arbitrary UID, group 0) gets read access only
+chgrp -R root "${APP_DATA}"
+find "${APP_DATA}" -type f -exec chmod g+r,g-w,o-rwx {} +
+find "${APP_DATA}" -type d -exec chmod g+rx,g-w,o-rwx {} +
+chmod +x "${APP_DATA}/.s2i/bin/run-wrapped" "${APP_DATA}/utils/generate_redirects.sh"
 
-    echo "# Remove group write from EVERYTHING"
-    find ${APP_DATA} -type f -exec chmod g-w,o-rwx {} +
-    find ${APP_DATA} -type d -exec chmod g-w,o-rwx {} +
+# Mount point of the persistent volume
+mkdir -p "${APP_DATA}/wp-content/uploads"
+chmod 2775 "${APP_DATA}/wp-content/uploads"
 
-    echo "# Selectively add group write"
-    chmod g+rw "${APP_DATA}/httpd-cfg/redirects.conf"
-    chmod g+rw "${APP_DATA}/.msmtprc"
-    chmod -R g+rw "${APP_DATA}/httpd-cfg"
-
-    echo "# Ensure group execute on all directories"
-    find ${APP_DATA} -type d -exec chmod g+X {} +
-
-    echo "# Mark custom scripts executable"
-    chmod +x "${APP_DATA}/.s2i/bin/run-wrapped"
-    chmod +x "${APP_DATA}/utils/generate_redirects.sh"
-
-else
-    echo -e "\n===== S2I ASSEMBLE FAILED =====\n"
-fi
-
-echo -e "\n===== S2I ASSEMBLE READY =====\n"
-
-# cleanup, in case Composer wrote credentials to its home
-rm -f "${APP_DATA}"/.config/composer/auth.json
-rm -rf "${APP_DATA}/.build-secrets"
-
-exit ${S2I_ASSEMBLE_SUCCESS}
+info "Application installed: WordPress ${WORDPRESS_VERSION}"

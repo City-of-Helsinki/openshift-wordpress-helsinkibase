@@ -83,6 +83,41 @@ Additional `env` variables to modify `config/default.php` setup of WP Resilient 
 | AUDIT_LOG_WSAL_DISALLOW_EDIT_SETTINGS | bool | Sets `RESILIENT_LOGGER_WSAL_DISALLOW_EDIT_SETTINGS` constant and disables WSAL settings view and editing |
 | AUDIT_LOG_USE_WP_CRON | bool | Sets `RESILIENT_LOGGER_USE_WP_CRON` constant and enables WP cron schedule for submitting and clearing log entries. |
 
+## Build log
+
+The build scripts hide the output of successful steps. Each step prints one line; warnings are shown where they matter (e.g. abandoned Composer packages).
+
+```
+OK    packages: install msmtp (6s)
+INFO  Composer: 2 additional repositories, 5 additional packages
+WARN  WordPress language pack sv_SE is not available for 7.2
+BUILD_INFO {"image":"site","php":"8.3.30","wordpress":"7.2","extensions":["bcmath","calendar","..."]}
+```
+
+`BUILD_INFO` is the last line of the build scripts, and it is printed only when they succeed. A failed build ends with one error section:
+
+```
+===== BUILD ERROR BEGIN =====
+step: composer: install packages (S2I assemble)
+exit_code: 2
+category: package-version
+summary: Root composer.json requires vendor/package 9.9, found vendor/package[1.0.0, ..., 1.4.2] but it does not match the constraint.
+command: /usr/libexec/s2i/assemble
+----- output (last 150 lines) -----
+...
+===== BUILD ERROR END =====
+```
+
+| category | Cause |
+|----------|-------|
+| `github-rate-limit` | GitHub rate limit exhausted |
+| `github-auth` | GitHub token missing, invalid or expired |
+| `repository-not-found` | Composer repository not found or not accessible |
+| `package-version` | Package or version not found, or an invalid version constraint |
+| `unknown` | Any other failure |
+
+Failures outside the build scripts (e.g. pulling the base image, out of memory, timeout) produce no error section; the OpenShift Build object's `status.reason` and `status.message` describe them.
+
 ## Docker
 
 ### Build example
